@@ -73,7 +73,23 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
-#include <ATen/cuda/Atomic.cuh>
+// Provide atomicAdd for c10::Half type when scalar_t is c10::Half
+// This must be in global namespace so that the unqualified atomicAdd call works
+__device__ inline void atomicAdd(c10::Half* address, c10::Half val) {
+    // Implementation using CAS via __half_raw
+    unsigned short* addr_as_us = reinterpret_cast<unsigned short*>(address);
+    unsigned short old = *addr_as_us;
+    unsigned short assumed;
+    do {
+        assumed = old;
+        // Convert to float using __half_raw
+        __half_raw old_hr{old};
+        __half_raw val_hr{val.x};
+        float sum = __half2float(old_hr) + __half2float(val_hr);
+        __half_raw new_hr = __float2half(sum);
+        old = atomicCAS(addr_as_us, assumed, new_hr.x);
+    } while (assumed != old);
+}
 
 using namespace at;
 
